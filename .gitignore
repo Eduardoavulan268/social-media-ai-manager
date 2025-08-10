@@ -1,0 +1,11 @@
+node_modules/
+.npm/
+.cache/
+*.log
+.env
+__pycache__/
+*.pyc
+.DS_Store
+logs/
+models/
+.git/

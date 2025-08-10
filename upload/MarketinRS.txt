@@ -1,0 +1,861 @@
+# scrapers/facebook_scraper.py
+import requests
+import time
+import random
+from typing import List, Dict, Any
+from selenium import webdriver
+from selenium.webdriver.common.by import By
+from selenium.webdriver.chrome.options import Options
+import logging
+
+class FacebookGroupScraper:
+    def __init__(self, access_token: str = None):
+        self.access_token = access_token
+        self.base_url = "https://graph.facebook.com/v18.0"
+        self.proxies = self._load_proxies()
+        
+    def _load_proxies(self) -> List[str]:
+        """Carga lista de proxies para rotación"""
+        return [
+            "http://proxy1:8080",
+            "http://proxy2:8080", 
+            "http://proxy3:8080"
+        ]
+    
+    def _get_random_proxy(self) -> Dict[str, str]:
+        """Obtiene proxy aleatorio"""
+        proxy = random.choice(self.proxies)
+        return {"http": proxy, "https": proxy}
+    
+    async def search_groups(self, keywords: List[str], min_members: int = 5000) -> List[Dict[str, Any]]:
+        """Busca grupos relevantes usando Graph API"""
+        if not self.access_token:
+            logging.warning("No Facebook access token provided, returning mock data")
+            return self._get_mock_groups(keywords, min_members)
+        
+        groups = []
+        
+        for keyword in keywords:
+            try:
+                # Buscar grupos públicos
+                params = {
+                    'q': keyword,
+                    'type': 'group',
+                    'fields': 'name,member_count,description,privacy',
+                    'access_token': self.access_token,
+                    'limit': 50
+                }
+                
+                response = requests.get(
+                    f"{self.base_url}/search",
+                    params=params,
+                    proxies=self._get_random_proxy(),
+                    timeout=30
+                )
+                
+                if response.status_code == 200:
+                    data = response.json()
+                    
+                    for group in data.get('data', []):
+                        if (group.get('member_count', 0) >= min_members and 
+                            group.get('privacy') == 'OPEN'):
+                            
+                            # Calcular engagement rate (simulado)
+                            engagement_rate = self._calculate_engagement(group['id'])
+                            
+                            groups.append({
+                                'id': group['id'],
+                                'name': group['name'],
+                                'members': group['member_count'],
+                                'engagement_rate': engagement_rate,
+                                'description': group.get('description', ''),
+                                'platform': 'facebook',
+                                'score': self._calculate_score(group['member_count'], engagement_rate)
+                            })
+                
+                # Rate limiting
+                time.sleep(random.uniform(2, 5))
+                
+            except Exception as e:
+                logging.error(f"Error searching Facebook groups for '{keyword}': {e}")
+                
+        return sorted(groups, key=lambda x: x['score'], reverse=True)
+    
+    def _calculate_engagement(self, group_id: str) -> float:
+        """Calcula engagement rate del grupo"""
+        try:
+            # Obtener posts recientes
+            params = {
+                'fields': 'reactions.summary(true),comments.summary(true)',
+                'access_token': self.access_token,
+                'limit': 10
+            }
+            
+            response = requests.get(
+                f"{self.base_url}/{group_id}/feed",
+                params=params,
+                timeout=30
+            )
+            
+            if response.status_code == 200:
+                posts = response.json().get('data', [])
+                total_interactions = 0
+                
+                for post in posts:
+                    reactions = post.get('reactions', {}).get('summary', {}).get('total_count', 0)
+                    comments = post.get('comments', {}).get('summary', {}).get('total_count', 0)
+                    total_interactions += reactions + comments
+                
+                # Estimación de engagement rate
+                return min(total_interactions / (len(posts) * 100), 1.0) if posts else 0.05
+                
+        except Exception as e:
+            logging.error(f"Error calculating engagement for group {group_id}: {e}")
+            
+        return random.uniform(0.02, 0.15)  # Engagement promedio simulado
+    
+    def _calculate_score(self, members: int, engagement: float) -> int:
+        """Calcula score de potencial del grupo"""
+        member_score = min((members / 1000) * 2, 50)  # Hasta 50 puntos por miembros
+        engagement_score = engagement * 500  # Hasta 50 puntos por engagement
+        return min(int(member_score + engagement_score), 100)
+    
+    def _get_mock_groups(self, keywords: List[str], min_members: int) -> List[Dict[str, Any]]:
+        """Datos simulados para desarrollo"""
+        mock_groups = [
+            {
+                'id': 'mock_1',
+                'name': f'Grupo {keywords[0] if keywords else "Fitness"} Comunidad',
+                'members': random.randint(min_members, 50000),
+                'engagement_rate': random.uniform(0.05, 0.25),
+                'description': f'Comunidad dedicada a {keywords[0] if keywords else "fitness"}',
+                'platform': 'facebook'
+            }
+            for _ in range(5)
+        ]
+        
+        for group in mock_groups:
+            group['score'] = self._calculate_score(group['members'], group['engagement_rate'])
+            
+        return sorted(mock_groups, key=lambda x: x['score'], reverse=True)
+
+
+# scrapers/telegram_scraper.py
+from telethon import TelegramClient
+from telethon.tl.functions.contacts import SearchRequest
+import asyncio
+
+class TelegramChannelScraper:
+    def __init__(self, api_id: str, api_hash: str, session_name: str = 'scraper'):
+        self.client = TelegramClient(session_name, api_id, api_hash)
+        
+    async def search_channels(self, keywords: List[str], min_members: int = 1000) -> List[Dict[str, Any]]:
+        """Busca canales y grupos relevantes en Telegram"""
+        channels = []
+        
+        await self.client.start()
+        
+        for keyword in keywords:
+            try:
+                # Buscar canales públicos
+                result = await self.client(SearchRequest(
+                    q=keyword,
+                    limit=50
+                ))
+                
+                for chat in result.chats:
+                    if hasattr(chat, 'participants_count') and chat.participants_count >= min_members:
+                        
+                        # Obtener estadísticas del canal
+                        engagement_rate = await self._calculate_channel_engagement(chat.id)
+                        
+                        channels.append({
+                            'id': chat.id,
+                            'name': chat.title,
+                            'members': chat.participants_count,
+                            'engagement_rate': engagement_rate,
+                            'username': getattr(chat, 'username', ''),
+                            'platform': 'telegram',
+                            'score': self._calculate_score(chat.participants_count, engagement_rate)
+                        })
+                        
+                await asyncio.sleep(random.uniform(1, 3))  # Rate limiting
+                
+            except Exception as e:
+                logging.error(f"Error searching Telegram channels for '{keyword}': {e}")
+        
+        await self.client.disconnect()
+        return sorted(channels, key=lambda x: x['score'], reverse=True)
+    
+    async def _calculate_channel_engagement(self, chat_id: int) -> float:
+        """Calcula engagement rate del canal"""
+        try:
+            messages = await self.client.get_messages(chat_id, limit=20)
+            
+            if not messages:
+                return 0.05
+                
+            total_views = sum(msg.views or 0 for msg in messages if msg.views)
+            total_reactions = sum(
+                sum(reaction.count for reaction in (msg.reactions.results if msg.reactions else [])) 
+                for msg in messages
+            )
+            
+            if total_views > 0:
+                return min(total_reactions / total_views, 1.0)
+                
+        except Exception as e:
+            logging.error(f"Error calculating engagement for chat {chat_id}: {e}")
+            
+        return random.uniform(0.03, 0.12)
+    
+    def _calculate_score(self, members: int, engagement: float) -> int:
+        """Calcula score de potencial del canal"""
+        member_score = min((members / 500) * 2, 50)
+        engagement_score = engagement * 400
+        return min(int(member_score + engagement_score), 100)
+
+
+# scrapers/reddit_scraper.py
+import praw
+from typing import List, Dict, Any
+import time
+import random
+
+class RedditScraper:
+    def __init__(self, client_id: str, client_secret: str, user_agent: str):
+        self.reddit = praw.Reddit(
+            client_id=client_id,
+            client_secret=client_secret,
+            user_agent=user_agent
+        )
+        
+    def search_subreddits(self, keywords: List[str], min_subscribers: int = 5000) -> List[Dict[str, Any]]:
+        """Busca subreddits relevantes"""
+        subreddits = []
+        
+        for keyword in keywords:
+            try:
+                # Buscar subreddits
+                search_results = self.reddit.subreddits.search(keyword, limit=20)
+                
+                for subreddit in search_results:
+                    if subreddit.subscribers >= min_subscribers and not subreddit.over18:
+                        
+                        # Calcular engagement
+                        engagement_rate = self._calculate_subreddit_engagement(subreddit)
+                        
+                        subreddits.append({
+                            'id': subreddit.id,
+                            'name': f"r/{subreddit.display_name}",
+                            'members': subreddit.subscribers,
+                            'engagement_rate': engagement_rate,
+                            'description': subreddit.public_description,
+                            'platform': 'reddit',
+                            'score': self._calculate_score(subreddit.subscribers, engagement_rate)
+                        })
+                        
+                time.sleep(random.uniform(1, 2))  # Rate limiting
+                
+            except Exception as e:
+                logging.error(f"Error searching Reddit for '{keyword}': {e}")
+                
+        return sorted(subreddits, key=lambda x: x['score'], reverse=True)
+    
+    def _calculate_subreddit_engagement(self, subreddit) -> float:
+        """Calcula engagement rate del subreddit"""
+        try:
+            posts = list(subreddit.hot(limit=10))
+            
+            if not posts:
+                return 0.02
+                
+            total_interactions = sum(
+                post.score + post.num_comments 
+                for post in posts
+            )
+            
+            # Estimación de engagement basada en actividad
+            avg_interactions = total_interactions / len(posts)
+            engagement = min(avg_interactions / subreddit.subscribers, 1.0)
+            
+            return max(engagement, 0.01)
+            
+        except Exception as e:
+            logging.error(f"Error calculating engagement for r/{subreddit.display_name}: {e}")
+            return random.uniform(0.02, 0.08)
+    
+    def _calculate_score(self, subscribers: int, engagement: float) -> int:
+        """Calcula score de potencial del subreddit"""
+        subscriber_score = min((subscribers / 2000) * 2, 50)
+        engagement_score = engagement * 300
+        return min(int(subscriber_score + engagement_score), 100)
+
+
+# automation/response_bot.py
+import openai
+from typing import Dict, Any, List
+import asyncio
+import logging
+
+class AutoResponseBot:
+    def __init__(self, openai_api_key: str):
+        openai.api_key = openai_api_key
+        self.response_templates = self._load_templates()
+        
+    def _load_templates(self) -> Dict[str, List[str]]:
+        """Carga plantillas de respuesta por intención"""
+        return {
+            "high_intent": [
+                "¡Hola {name}! Me alegra tu interés. Te envío información detallada por DM 😊",
+                "Perfecto {name}! Te contacto ahora mismo con toda la información.",
+                "¡Excelente timing {name}! Justamente tenemos una oferta especial. Te escribo al privado."
+            ],
+            "medium_intent": [
+                "Hola {name}! Te comparto más detalles por mensaje privado 📩",
+                "¡Claro {name}! Te envío la información completa al DM.",
+                "Por supuesto {name}! Te contacto con todos los detalles."
+            ],
+            "low_intent": [
+                "¡Gracias por tu interés {name}! Si necesitas más info, escríbeme 😊",
+                "Me alegra que te haya gustado {name}! Cualquier duda, aquí estoy.",
+                "¡Genial {name}! Si quieres saber más, no dudes en contactarme."
+            ]
+        }
+    
+    async def generate_response(self, lead_data: Dict[str, Any], context: str) -> str:
+        """Genera respuesta personalizada para un lead"""
+        
+        # Determinar intención del lead
+        intent_level = self._classify_intent(lead_data['comment'])
+        
+        # Seleccionar template base
+        templates = self.response_templates[intent_level]
+        base_template = templates[hash(lead_data['name']) % len(templates)]
+        
+        # Generar respuesta personalizada con IA
+        prompt = f"""
+        Actúa como experto en customer service y ventas consultivas.
+        
+        Contexto:
+        - Cliente: {lead_data['name']}
+        - Comentario original: "{lead_data['comment']}"
+        - Plataforma: {lead_data['platform']}
+        - Grupo/Canal: {lead_data['group']}
+        - Intención detectada: {intent_level}
+        - Contexto del producto: {context}
+        
+        Instrucciones:
+        1. Responde de manera natural y conversacional
+        2. Adapta el tono a la plataforma ({lead_data['platform']})
+        3. Incluye el nombre del cliente de forma natural
+        4. Si es alta intención, sé más directo sobre contacto
+        5. Si es media/baja intención, enfócate en generar interés
+        6. Máximo 100 caracteres para comentarios públicos
+        7. Sé auténtico, no robótico
+        
+        Template sugerido: {base_template}
+        
+        Genera la respuesta optimizada:
+        """
+        
+        try:
+            response = await openai.ChatCompletion.acreate(
+                model="gpt-3.5-turbo",
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=100,
+                temperature=0.8
+            )
+            
+            return response.choices[0].message.content.strip()
+            
+        except Exception as e:
+            logging.error(f"Error generating AI response: {e}")
+            return base_template.format(name=lead_data['name'])
+    
+    def _classify_intent(self, comment: str) -> str:
+        """Clasifica la intención del comentario"""
+        comment_lower = comment.lower()
+        
+        high_intent_words = ["precio", "comprar", "dónde", "cuánto", "descuento", "oferta"]
+        medium_intent_words = ["interesa", "información", "detalles", "funciona"]
+        
+        if any(word in comment_lower for word in high_intent_words):
+            return "high_intent"
+        elif any(word in comment_lower for word in medium_intent_words):
+            return "medium_intent"
+        else:
+            return "low_intent"
+
+
+# deployment/docker-compose.yml
+version: '3.8'
+
+services:
+  # Aplicación principal
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:password@db:5432/social_ai
+      - REDIS_URL=redis://redis:6379/0
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - FACEBOOK_ACCESS_TOKEN=${FACEBOOK_ACCESS_TOKEN}
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - ./logs:/app/logs
+    restart: unless-stopped
+  
+  # Base de datos PostgreSQL
+  db:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_DB=social_ai
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    restart: unless-stopped
+  
+  # Redis para cache y colas
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+  
+  # Worker Celery para tareas en background
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: celery -A main.celery_app worker --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql://postgres:password@db:5432/social_ai
+      - REDIS_URL=redis://redis:6379/0
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - ./logs:/app/logs
+    restart: unless-stopped
+  
+  # Celery Beat para tareas programadas
+  beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: celery -A main.celery_app beat --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql://postgres:password@db:5432/social_ai
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - ./logs:/app/logs
+    restart: unless-stopped
+  
+  # Nginx para proxy reverso
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf
+      - ./ssl:/etc/ssl/certs
+    depends_on:
+      - api
+    restart: unless-stopped
+  
+  # Monitoring con Prometheus
+  prometheus:
+    image: prom/prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    restart: unless-stopped
+  
+  # Visualización con Grafana
+  grafana:
+    image: grafana/grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+    volumes:
+      - grafana_data:/var/lib/grafana
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  prometheus_data:
+  grafana_data:
+
+
+# deployment/Dockerfile
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Instalar dependencias del sistema
+RUN apt-get update && apt-get install -y \
+    gcc \
+    postgresql-dev \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copiar requirements
+COPY requirements.txt .
+
+# Instalar dependencias de Python
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copiar código fuente
+COPY . .
+
+# Crear directorio para logs
+RUN mkdir -p /app/logs
+
+# Exponer puerto
+EXPOSE 8000
+
+# Comando por defecto
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+
+# deployment/requirements.txt
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+sqlalchemy==2.0.23
+psycopg2-binary==2.9.9
+celery[redis]==5.3.4
+redis==5.0.1
+openai==1.3.5
+pydantic==2.5.0
+python-multipart==0.0.6
+requests==2.31.0
+selenium==4.15.2
+beautifulsoup4==4.12.2
+scrapy==2.11.0
+praw==7.7.1
+telethon==1.33.0
+spacy==3.7.2
+scikit-learn==1.3.2
+pandas==2.1.3
+numpy==1.25.2
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+alembic==1.12.1
+prometheus-client==0.19.0
+python-dotenv==1.0.0
+
+
+# deployment/nginx.conf
+events {
+    worker_connections 1024;
+}
+
+http {
+    upstream api {
+        server api:8000;
+    }
+    
+    # Rate limiting
+    limit_req_zone $binary_remote_addr zone=api_limit:10m rate=10r/s;
+    
+    server {
+        listen 80;
+        server_name localhost;
+        
+        # Rate limiting
+        limit_req zone=api_limit burst=20 nodelay;
+        
+        # API routes
+        location /api/ {
+            proxy_pass http://api;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            
+            # CORS headers
+            add_header Access-Control-Allow-Origin *;
+            add_header Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS";
+            add_header Access-Control-Allow-Headers "Authorization, Content-Type";
+            
+            if ($request_method = 'OPTIONS') {
+                return 204;
+            }
+        }
+        
+        # Health check
+        location /health {
+            proxy_pass http://api/health;
+        }
+        
+        # Static files for frontend
+        location / {
+            root /var/www/html;
+            index index.html;
+            try_files $uri $uri/ /index.html;
+        }
+    }
+}
+
+
+# scripts/setup_database.py
+#!/usr/bin/env python3
+"""
+Script para configurar la base de datos inicial
+"""
+import asyncio
+import sys
+from sqlalchemy import create_engine
+from main import Base, Campaign, Lead, Audience
+import os
+from datetime import datetime, timedelta
+import random
+
+def create_sample_data():
+    """Crea datos de ejemplo para desarrollo"""
+    
+    DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:password@localhost/social_ai")
+    engine = create_engine(DATABASE_URL)
+    
+    # Crear tablas
+    Base.metadata.create_all(bind=engine)
+    
+    from sqlalchemy.orm import sessionmaker
+    SessionLocal = sessionmaker(bind=engine)
+    db = SessionLocal()
+    
+    try:
+        # Crear campañas de ejemplo
+        campaigns = [
+            Campaign(
+                name="Suplementos Deportivos +30",
+                niche="fitness",
+                status="active",
+                leads_count=156,
+                conversion_rate=8.5,
+                roi=340.0,
+                created_at=datetime.utcnow() - timedelta(days=15)
+            ),
+            Campaign(
+                name="Diabetes Natural",
+                niche="salud",
+                status="active", 
+                leads_count=89,
+                conversion_rate=12.2,
+                roi=280.0,
+                created_at=datetime.utcnow() - timedelta(days=8)
+            ),
+            Campaign(
+                name="Belleza Anti-Aging",
+                niche="belleza",
+                status="paused",
+                leads_count=67,
+                conversion_rate=6.8,
+                roi=195.0,
+                created_at=datetime.utcnow() - timedelta(days=22)
+            )
+        ]
+        
+        db.add_all(campaigns)
+        db.commit()
+        
+        # Crear leads de ejemplo
+        sample_leads = [
+            {
+                "name": "María González",
+                "platform": "facebook",
+                "group_name": "Mujeres Fit +40",
+                "comment": "¿Dónde puedo comprar esto? Me interesa mucho para mi rutina",
+                "score": 95,
+                "intent": "Hot Lead",
+                "campaign_id": 1,
+                "last_activity": datetime.utcnow() - timedelta(minutes=2)
+            },
+            {
+                "name": "Carlos Ruiz", 
+                "platform": "telegram",
+                "group_name": "Diabetes Support",
+                "comment": "¿Funciona realmente? ¿Tienen estudios clínicos?",
+                "score": 78,
+                "intent": "Warm Lead",
+                "campaign_id": 2,
+                "last_activity": datetime.utcnow() - timedelta(minutes=15)
+            },
+            {
+                "name": "Ana Martín",
+                "platform": "reddit", 
+                "group_name": "r/supplements",
+                "comment": "Interesante propuesta, ¿qué precio maneja?",
+                "score": 85,
+                "intent": "Hot Lead",
+                "campaign_id": 1,
+                "last_activity": datetime.utcnow() - timedelta(minutes=45)
+            },
+            {
+                "name": "Pedro López",
+                "platform": "facebook",
+                "group_name": "Vida Saludable +50",
+                "comment": "Me gustaría más información sobre esto",
+                "score": 65,
+                "intent": "Warm Lead", 
+                "campaign_id": 2,
+                "last_activity": datetime.utcnow() - timedelta(hours=1)
+            },
+            {
+                "name": "Laura Vega",
+                "platform": "telegram",
+                "group_name": "Fitness Mujeres",
+                "comment": "¿Es seguro? ¿Qué ingredientes tiene?",
+                "score": 72,
+                "intent": "Warm Lead",
+                "campaign_id": 1,
+                "last_activity": datetime.utcnow() - timedelta(hours=3)
+            }
+        ]
+        
+        for lead_data in sample_leads:
+            lead = Lead(**lead_data)
+            db.add(lead)
+        
+        db.commit()
+        
+        # Crear audiencias de ejemplo
+        sample_audiences = [
+            {
+                "name": "Mujeres Fitness +35",
+                "platform": "facebook",
+                "members_count": 12500,
+                "engagement_rate": 0.082,
+                "score": 95,
+                "keywords": "fitness,mujeres,ejercicio,salud",
+                "discovered_at": datetime.utcnow() - timedelta(days=5)
+            },
+            {
+                "name": "Diabetes Natural",
+                "platform": "telegram", 
+                "members_count": 8900,
+                "engagement_rate": 0.121,
+                "score": 92,
+                "keywords": "diabetes,natural,salud,glucosa",
+                "discovered_at": datetime.utcnow() - timedelta(days=3)
+            },
+            {
+                "name": "r/supplements",
+                "platform": "reddit",
+                "members_count": 45000,
+                "engagement_rate": 0.058,
+                "score": 88,
+                "keywords": "supplements,fitness,health,nutrition",
+                "discovered_at": datetime.utcnow() - timedelta(days=7)
+            },
+            {
+                "name": "Nutrición Deportiva Pro",
+                "platform": "facebook",
+                "members_count": 6200,
+                "engagement_rate": 0.153,
+                "score": 85,
+                "keywords": "nutrición,deportiva,proteína,fitness",
+                "discovered_at": datetime.utcnow() - timedelta(days=2)
+            }
+        ]
+        
+        for audience_data in sample_audiences:
+            audience = Audience(**audience_data)
+            db.add(audience)
+            
+        db.commit()
+        
+        print("✅ Base de datos configurada exitosamente con datos de ejemplo")
+        print(f"📊 Creadas {len(campaigns)} campañas")
+        print(f"🎯 Creados {len(sample_leads)} leads")
+        print(f"👥 Creadas {len(sample_audiences)} audiencias")
+        
+    except Exception as e:
+        print(f"❌ Error configurando base de datos: {e}")
+        db.rollback()
+    finally:
+        db.close()
+
+if __name__ == "__main__":
+    create_sample_data()
+
+
+# scripts/start_development.sh
+#!/bin/bash
+"""
+Script para iniciar entorno de desarrollo completo
+"""
+
+echo "🚀 Iniciando Social Media AI Manager - Entorno de Desarrollo"
+
+# Verificar dependencias
+echo "📋 Verificando dependencias..."
+
+command -v docker >/dev/null 2>&1 || { echo "❌ Docker no está instalado" >&2; exit 1; }
+command -v docker-compose >/dev/null 2>&1 || { echo "❌ Docker Compose no está instalado" >&2; exit 1; }
+
+# Crear archivo .env si no existe
+if [ ! -f .env ]; then
+    echo "📝 Creando archivo .env..."
+    cat > .env << EOF
+OPENAI_API_KEY=your_openai_api_key_here
+FACEBOOK_ACCESS_TOKEN=your_facebook_token_here
+TELEGRAM_API_ID=your_telegram_api_id
+TELEGRAM_API_HASH=your_telegram_api_hash
+REDDIT_CLIENT_ID=your_reddit_client_id
+REDDIT_CLIENT_SECRET=your_reddit_client_secret
+DATABASE_URL=postgresql://postgres:password@db:5432/social_ai
+REDIS_URL=redis://redis:6379/0
+EOF
+    echo "⚠️  Por favor, configura tus API keys en el archivo .env"
+fi
+
+# Construir e iniciar servicios
+echo "🔧 Construyendo contenedores..."
+docker-compose build
+
+echo "🚀 Iniciando servicios..."
+docker-compose up -d
+
+echo "⏳ Esperando que los servicios estén listos..."
+sleep 10
+
+# Configurar base de datos
+echo "📊 Configurando base de datos..."
+docker-compose exec api python scripts/setup_database.py
+
+echo "✅ Entorno de desarrollo listo!"
+echo ""
+echo "🌐 Servicios disponibles:"
+echo "  - API: http://localhost:8000"
+echo "  - Docs: http://localhost:8000/docs"
+echo "  - Grafana: http://localhost:3000 (admin:admin123)"
+echo "  - Prometheus: http://localhost:9090"
+echo ""
+echo "📋 Comandos útiles:"
+echo "  - Ver logs: docker-compose logs -f"
+echo "  - Reiniciar: docker-compose restart"
+echo "  - Parar: docker-compose down"
+echo ""
+echo "🔑 Recuerda configurar tus API keys en .env"

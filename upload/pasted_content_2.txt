@@ -1,0 +1,59 @@
+Desarrollo de Aplicación de Gestión de Redes Sociales con IA
+Objetivo:  
+Desarrollar una aplicación web/App de gestión de redes sociales con IA especializada en marketing de nicho (ej: salud), capaz de:  
+1. Identificar automáticamente grupos, foros y canales relevantes (Facebook, Telegram, Reddit, etc.).  
+2. Publicar contenido optimizado para captar "compradores duros" (lead scoring basado en IA).  
+3. Automatizar el 90% del proceso (desde búsqueda hasta conversión).  
+---  
+### 📌 Instrucciones Detalladas para Claude Agente IA  
+#### 1. Funcionalidades Clave  
+A. Búsqueda Inteligente de Audiencias (IA):  
+- Scraping ético de grupos/páginas de salud (ej: "Diabetes Tipo 2", "Fitness +40").  
+- Filtros avanzados:  
+  - Tamaño del grupo (>5k miembros).  
+  - Nivel de engagement (comentarios/semana).  
+  - Palabras clave ("comprar", "recomendación", "mejor").  
+B. Generación de Contenido Hiper-Personalizado:  
+- Posts automáticos adaptados al tono de cada comunidad:  
+  - Ejemplo para grupo de suplementos deportivos:  
+    "¿Cansado de dolores musculares? 🏋️‍♂️ [Producto X] reduce el dolor en un 60% (Estudio clínico adjunto). ¡DM para muestra GRATIS!".  
+- Multiformato: Texto, imágenes, videos cortos (ej: testimonios).  
+C. Sistema de Lead Scoring (IA):  
+- Priorización de leads según:  
+  - Comentarios ("¿Dónde compro?" = lead caliente).  
+  - Interacciones recurrentes.  
+  - Intención de compra (análisis de NLP).  
+D. Automatización de Respuestas:  
+- Chatbot de WhatsApp/Telegram para responder preguntas frecuentes.  
+- Plantillas de DM con seguimiento automático (ej: "¿Quieres el 10% de descuento?").  
+---  
+#### 2. Tecnologías a Usar  
+- Backend: Python (Django/Flask) + NLP (spaCy, GPT-4).  
+- Scraping: Scrapy/Selenium (con rotación de IPs para evitar bans).  
+- Base de Datos: PostgreSQL (para guardar leads y métricas).  
+- Frontend: React.js + Dashboard tipo Hootsuite.  
+---  
+#### 3. Entregables Prioritarios  
+-  MVP con:  
+  - Conexión a API de Facebook/Telegram.  
+  - Generador de posts con IA (usando ChatGPT API).  
+  - Sistema de lead scoring.  
+  - Bot de respuestas automáticas.   
+  - Dashboard analítico (ROI, leads captados).  
+---  
+#### 4. Ejemplo de Flujo de Trabajo (Caso Salud):  
+1. Paso 1: La IA identifica "Grupos de mujeres +30 con problemas tiroideos".  
+2. Paso 2: Publica: "¿Sabías que el hipotiroidismo afecta el metabolismo? 🍏 Descarga gratis nuestra guía con 5 soluciones naturales".  
+3. Paso 3: Filtra leads que comentan "¿Dónde consigo la guía?" y envía DM con link de compra.  
+---  
+### ❓ Preguntas Clave Claude Agente IA  
+1. ¿Qué redes sociales priorizamos? (Ej: Facebook Groups es clave para salud).  
+2. ¿Necesitas integración con CRM (HubSpot, Salesforce)?  
+3. ¿Prefieres IA generadora de imágenes (ej: DALL·E para posts)?  
+---  
+Respuesta Esperada de Manus Agente IA:  
+"Comenzaremos con:  
+1. Scraping de 100 grupos de salud en 24h.  
+2. Generador de posts (usando datos de ClinicalTrials.gov para credibilidad).  
+3. Bot de Telegram para seguimiento.  
+¿Aprobamos el plan? Para escalar, necesitaré acceso a APIs de Meta/Google."  
